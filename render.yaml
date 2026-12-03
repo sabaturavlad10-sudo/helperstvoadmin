@@ -1,0 +1,22 @@
+services:
+  - type: worker
+    name: chernihiv-rp-support-bot
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    disk:
+      name: support-bot-data
+      mountPath: /opt/render/project/src/data
+      sizeGB: 1
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: GROUP_ID
+        value: "-1003287952590"
+      - key: COMPLAINT_THREAD_ID
+        sync: false
+      - key: HELP_THREAD_ID
+        sync: false
+      - key: DB_PATH
+        value: /opt/render/project/src/data/support.sqlite3

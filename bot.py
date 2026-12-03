@@ -1,6 +1,6 @@
 """
 CHERNIHIV RP — SUPPORT BOT
-Python 3.10+ | aiogram 3 | SQLite
+Python 3.10+ | aiogram 3.26+ | SQLite
 
 Run:
     python -m pip install -r requirements.txt
@@ -55,28 +55,39 @@ EMOJI = {
     "back": ("5255703720078879038", "🔙"),
 }
 
+
 def em(key: str) -> str:
     emoji_id, fallback = EMOJI[key]
     return f'<tg-emoji emoji-id="{emoji_id}">{fallback}</tg-emoji>'
 
+
+def em_id(key: str) -> str:
+    return EMOJI[key][0]
+
+
 def esc(value: object) -> str:
     return html.escape(str(value if value is not None else "—"))
+
 
 def category_title(category: str, number: int) -> str:
     if category == "complaint":
         return f'{em("complaint")} <b>ЖАЛОБА №{number}</b>'
     return f'{em("help")} <b>ПОМОЩЬ №{number}</b>'
 
+
 def configured_thread(category: str) -> int:
     return COMPLAINT_THREAD_ID if category == "complaint" else HELP_THREAD_ID
 
+
 # ---------------- DATABASE ----------------
+
 
 def db_connection() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     return conn
+
 
 def init_database() -> None:
     with db_connection() as conn:
@@ -113,10 +124,10 @@ def init_database() -> None:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        # Safe migration for an older database created by a previous bot version.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(requests)")}
         if "group_message_id" not in columns:
             conn.execute("ALTER TABLE requests ADD COLUMN group_message_id INTEGER")
+
 
 def create_request(data: dict, thread_id: int) -> tuple[int, int]:
     with db_connection() as conn:
@@ -144,6 +155,7 @@ def create_request(data: dict, thread_id: int) -> tuple[int, int]:
         ))
         return int(cur.lastrowid), int(number)
 
+
 def set_group_message_id(request_id: int, message_id: int) -> None:
     with db_connection() as conn:
         conn.execute(
@@ -151,10 +163,12 @@ def set_group_message_id(request_id: int, message_id: int) -> None:
             (message_id, request_id),
         )
 
+
 def get_request(request_id: int) -> Optional[dict]:
     with db_connection() as conn:
         row = conn.execute("SELECT * FROM requests WHERE id = ?", (request_id,)).fetchone()
         return dict(row) if row else None
+
 
 def save_reply(request_id: int, sender_id: int, role: str, message: str) -> None:
     with db_connection() as conn:
@@ -163,7 +177,9 @@ def save_reply(request_id: int, sender_id: int, role: str, message: str) -> None
             (request_id, sender_id, role, message),
         )
 
+
 # ---------------- STATES ----------------
+
 
 class RequestForm(StatesGroup):
     location = State()
@@ -171,36 +187,82 @@ class RequestForm(StatesGroup):
     telegram_username = State()
     description = State()
 
+
 class AdminReply(StatesGroup):
     waiting_for_text = State()
+
 
 class PlayerReply(StatesGroup):
     waiting_for_text = State()
 
+
 # ---------------- KEYBOARDS ----------------
+
 
 def main_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🔴 ПОДАТЬ ЖАЛОБУ", callback_data="new:complaint")],
-        [InlineKeyboardButton(text="🔵 СВЯЗАТЬСЯ С ХЕЛПЕРОМ", callback_data="new:help")],
+        [
+            InlineKeyboardButton(
+                text="ПОДАТЬ ЖАЛОБУ",
+                callback_data="new:complaint",
+                style="danger",
+                icon_custom_emoji_id=em_id("complaint"),
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="СВЯЗАТЬСЯ С ХЕЛПЕРОМ",
+                callback_data="new:help",
+                style="primary",
+                icon_custom_emoji_id=em_id("help"),
+            )
+        ],
     ])
+
 
 def step_keyboard(can_go_back: bool = True) -> InlineKeyboardMarkup:
     rows = []
     if can_go_back:
-        rows.append([InlineKeyboardButton(text="🔙 Назад", callback_data="form:back")])
-    rows.append([InlineKeyboardButton(text="❌ Отменить обращение", callback_data="form:cancel")])
+        rows.append([
+            InlineKeyboardButton(
+                text="Назад",
+                callback_data="form:back",
+                style="primary",
+                icon_custom_emoji_id=em_id("back"),
+            )
+        ])
+    rows.append([
+        InlineKeyboardButton(
+            text="Отменить обращение",
+            callback_data="form:cancel",
+            style="primary",
+            icon_custom_emoji_id=em_id("important"),
+        )
+    ])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
 
 def admin_reply_keyboard(request_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="💬 ОТВЕТИТЬ ИГРОКУ", callback_data=f"admin_reply:{request_id}")
+        InlineKeyboardButton(
+            text="ОТВЕТИТЬ ИГРОКУ",
+            callback_data=f"admin_reply:{request_id}",
+            style="primary",
+            icon_custom_emoji_id=em_id("reply"),
+        )
     ]])
+
 
 def player_reply_keyboard(request_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="✉️ ОТВЕТИТЬ АДМИНИСТРАЦИИ", callback_data=f"player_reply:{request_id}")
+        InlineKeyboardButton(
+            text="ОТВЕТИТЬ АДМИНИСТРАЦИИ",
+            callback_data=f"player_reply:{request_id}",
+            style="primary",
+            icon_custom_emoji_id=em_id("reply"),
+        )
     ]])
+
 
 # ---------------- BOT ----------------
 
@@ -221,9 +283,11 @@ dp = Dispatcher(storage=MemoryStorage())
 router = Router()
 dp.include_router(router)
 
+
 async def is_group_admin(user_id: int) -> bool:
     member = await bot.get_chat_member(GROUP_ID, user_id)
     return member.status in ("administrator", "creator")
+
 
 async def ask_current_step(message: Message, state: FSMContext) -> None:
     current = await state.get_state()
@@ -234,7 +298,7 @@ async def ask_current_step(message: Message, state: FSMContext) -> None:
         )
     elif current == RequestForm.game_username.state:
         await message.answer(
-            "🎮 <b>2. Игровой Username</b>\nУкажите ваш игровой никнейм.",
+            f'{em("important")} <b>2. Игровой Username</b>\nУкажите ваш игровой никнейм.',
             reply_markup=step_keyboard(),
         )
     elif current == RequestForm.telegram_username.state:
@@ -249,6 +313,16 @@ async def ask_current_step(message: Message, state: FSMContext) -> None:
             reply_markup=step_keyboard(),
         )
 
+
+@router.message(Command("id"))
+async def command_id(message: Message) -> None:
+    thread_id = message.message_thread_id or 1
+    await message.reply(
+        f'{em("telegram")} <b>ID этого чата:</b> <code>{message.chat.id}</code>\n'
+        f'{em("important")} <b>ID этой ветки (thread_id):</b> <code>{thread_id}</code>'
+    )
+
+
 @router.message(CommandStart())
 async def command_start(message: Message, state: FSMContext) -> None:
     await state.clear()
@@ -259,17 +333,20 @@ async def command_start(message: Message, state: FSMContext) -> None:
         reply_markup=main_menu(),
     )
 
+
 @router.message(Command("cancel"))
 async def command_cancel(message: Message, state: FSMContext) -> None:
     await state.clear()
     await message.answer(f'{em("back")} Заполнение отменено.', reply_markup=main_menu())
 
+
 @router.callback_query(F.data == "form:cancel")
 async def cancel_form(call: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     if call.message:
-        await call.message.answer("❌ Обращение отменено.", reply_markup=main_menu())
+        await call.message.answer(f'{em("back")} Обращение отменено.', reply_markup=main_menu())
     await call.answer("Отменено")
+
 
 @router.callback_query(F.data == "form:back")
 async def back_form(call: CallbackQuery, state: FSMContext) -> None:
@@ -286,6 +363,7 @@ async def back_form(call: CallbackQuery, state: FSMContext) -> None:
     if call.message:
         await ask_current_step(call.message, state)
     await call.answer()
+
 
 @router.callback_query(F.data.startswith("new:"))
 async def start_request(call: CallbackQuery, state: FSMContext) -> None:
@@ -304,31 +382,34 @@ async def start_request(call: CallbackQuery, state: FSMContext) -> None:
         await ask_current_step(call.message, state)
     await call.answer()
 
+
 @router.message(RequestForm.location)
 async def form_location(message: Message, state: FSMContext) -> None:
     value = (message.text or "").strip()
     if len(value) < 2:
-        await message.answer("Пожалуйста, укажите место текстом.")
+        await message.answer(f'{em("important")} Пожалуйста, укажите место текстом.')
         return
     await state.update_data(location=value)
     await state.set_state(RequestForm.game_username)
     await ask_current_step(message, state)
 
+
 @router.message(RequestForm.game_username)
 async def form_game_username(message: Message, state: FSMContext) -> None:
     value = (message.text or "").strip()
     if len(value) < 2:
-        await message.answer("Пожалуйста, укажите игровой Username.")
+        await message.answer(f'{em("important")} Пожалуйста, укажите игровой Username.')
         return
     await state.update_data(game_username=value)
     await state.set_state(RequestForm.telegram_username)
     await ask_current_step(message, state)
 
+
 @router.message(RequestForm.telegram_username)
 async def form_telegram_username(message: Message, state: FSMContext) -> None:
     value = (message.text or "").strip()
     if len(value) < 2:
-        await message.answer("Укажите Telegram Username или напишите «нет».")
+        await message.answer(f'{em("important")} Укажите Telegram Username или напишите «нет».')
         return
     if value.lower() not in ("нет", "нету", "no"):
         value = "@" + value.lstrip("@")
@@ -336,20 +417,21 @@ async def form_telegram_username(message: Message, state: FSMContext) -> None:
     await state.set_state(RequestForm.description)
     await ask_current_step(message, state)
 
+
 @router.message(RequestForm.description)
 async def form_description(message: Message, state: FSMContext) -> None:
     description = (message.text or "").strip()
     if len(description) < 5:
-        await message.answer("Добавьте подробности (минимум 5 символов).")
+        await message.answer(f'{em("important")} Добавьте подробности (минимум 5 символов).')
         return
 
     data = await state.get_data()
     thread_id = configured_thread(data["category"])
     if thread_id <= 0:
         await message.answer(
-            "⚠️ Администратор ещё не настроил ID темы форума.\n"
-            "Укажите COMPLAINT_THREAD_ID и HELP_THREAD_ID в файле .env.\n\n"
-            "Важно: числа 49771 и 49774 из ссылок — это ID сообщений, а не гарантированные ID тем форума."
+            f'{em("complaint")} Администратор ещё не настроил ID темы форума.\n'
+            "Отправьте команду /id в нужную ветку форума, чтобы узнать её ID, "
+            "и впишите его в COMPLAINT_THREAD_ID / HELP_THREAD_ID в Render."
         )
         await state.clear()
         return
@@ -360,10 +442,10 @@ async def form_description(message: Message, state: FSMContext) -> None:
     group_text = (
         f'{em("new")} <b>НОВОЕ ОБРАЩЕНИЕ CHERNIHIV RP</b>\n\n'
         f'{title}\n\n'
-        f'👤 <b>Игрок:</b> {esc(data["full_name"])}\n'
+        f'{em("help")} <b>Игрок:</b> {esc(data["full_name"])}\n'
         f'{em("telegram")} <b>Telegram:</b> {esc(data["telegram_username"])}\n'
-        f'🆔 <b>Telegram ID:</b> <code>{data["user_id"]}</code>\n'
-        f'🎮 <b>Игровой Username:</b> {esc(data["game_username"])}\n'
+        f'{em("important")} <b>Telegram ID:</b> <code>{data["user_id"]}</code>\n'
+        f'{em("success")} <b>Игровой Username:</b> {esc(data["game_username"])}\n'
         f'{em("location")} <b>Место нахождения:</b> {esc(data["location"])}\n\n'
         f'{em("description")} <b>Описание ситуации:</b>\n{esc(description)}'
     )
@@ -378,7 +460,7 @@ async def form_description(message: Message, state: FSMContext) -> None:
     except Exception:
         logger.exception("Could not post request to admin group")
         await message.answer(
-            "❌ Не удалось отправить обращение администрации.\n"
+            f'{em("complaint")} Не удалось отправить обращение администрации.\n'
             "Проверьте ID темы форума, права бота и то, что группа является форумом."
         )
         await state.clear()
@@ -391,8 +473,7 @@ async def form_description(message: Message, state: FSMContext) -> None:
     )
     await state.clear()
 
-# Admin replies are written as a reply to the bot's prompt in the same group topic.
-# This avoids the common FSM bug where a state started in a group is unavailable in DM.
+
 @router.callback_query(F.data.startswith("admin_reply:"))
 async def begin_admin_reply(call: CallbackQuery, state: FSMContext) -> None:
     try:
@@ -417,36 +498,37 @@ async def begin_admin_reply(call: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(request_id=request_id)
     if call.message:
         await call.message.answer(
-            f'💬 <b>Ответ на {category_title(request["category"], request["number"])}</b>\n'
+            f'{em("reply")} <b>Ответ на {category_title(request["category"], request["number"])}</b>\n'
             "Напишите ответ следующим сообщением в этой теме.\n"
             "Для отмены отправьте /cancel."
         )
     await call.answer("Ожидаю текст ответа в этой теме.")
 
+
 @router.message(AdminReply.waiting_for_text, F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}))
 async def send_admin_reply(message: Message, state: FSMContext) -> None:
     text = (message.text or "").strip()
     if not text:
-        await message.answer("Отправьте ответ обычным текстовым сообщением.")
+        await message.answer(f'{em("important")} Отправьте ответ обычным текстовым сообщением.')
         return
     try:
         if not await is_group_admin(message.from_user.id):
             await state.clear()
-            await message.answer("У вас нет прав администратора этой группы.")
+            await message.answer(f'{em("complaint")} У вас нет прав администратора этой группы.')
             return
     except Exception:
         logger.exception("Admin permission re-check failed")
-        await message.answer("Не удалось проверить права. Попробуйте позже.")
+        await message.answer(f'{em("complaint")} Не удалось проверить права. Попробуйте позже.')
         return
 
     data = await state.get_data()
     request = get_request(int(data.get("request_id", 0)))
     if not request:
         await state.clear()
-        await message.answer("Обращение не найдено.")
+        await message.answer(f'{em("complaint")} Обращение не найдено.')
         return
     if message.chat.id != GROUP_ID or message.message_thread_id != request["thread_id"]:
-        await message.answer("Ответьте в той же ветке, где было создано обращение.")
+        await message.answer(f'{em("important")} Ответьте в той же ветке, где было создано обращение.')
         return
     try:
         await bot.send_message(
@@ -462,13 +544,14 @@ async def send_admin_reply(message: Message, state: FSMContext) -> None:
     except Exception:
         logger.exception("Could not deliver admin reply")
         await message.answer(
-            "❌ Не удалось доставить ответ. Игрок должен открыть бота и нажать /start, "
+            f'{em("complaint")} Не удалось доставить ответ. Игрок должен открыть бота и нажать /start, '
             "а также не блокировать его."
         )
         await state.clear()
         return
-    await message.answer("✅ Ответ отправлен игроку.")
+    await message.answer(f'{em("success")} Ответ отправлен игроку.')
     await state.clear()
+
 
 @router.callback_query(F.data.startswith("player_reply:"))
 async def begin_player_reply(call: CallbackQuery, state: FSMContext) -> None:
@@ -485,29 +568,30 @@ async def begin_player_reply(call: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(request_id=request_id)
     if call.message:
         await call.message.answer(
-            f'✉️ <b>Ответ администрации на {category_title(request["category"], request["number"])}</b>\n'
+            f'{em("reply")} <b>Ответ администрации на {category_title(request["category"], request["number"])}</b>\n'
             "Напишите сообщение одним текстовым сообщением.\nДля отмены отправьте /cancel."
         )
     await call.answer()
+
 
 @router.message(PlayerReply.waiting_for_text, F.chat.type == ChatType.PRIVATE)
 async def send_player_reply(message: Message, state: FSMContext) -> None:
     text = (message.text or "").strip()
     if not text:
-        await message.answer("Отправьте текстовое сообщение.")
+        await message.answer(f'{em("important")} Отправьте текстовое сообщение.')
         return
     data = await state.get_data()
     request = get_request(int(data.get("request_id", 0)))
     if not request or request["user_id"] != message.from_user.id:
         await state.clear()
-        await message.answer("Обращение не найдено.")
+        await message.answer(f'{em("complaint")} Обращение не найдено.')
         return
     group_text = (
-        f'✉️ <b>ОТВЕТ ИГРОКА — {category_title(request["category"], request["number"])}</b>\n\n'
-        f'👤 <b>Игрок:</b> {esc(request["full_name"])}\n'
-        f'🎮 <b>Игровой Username:</b> {esc(request["game_username"])}\n'
-        f'🆔 <b>Telegram ID:</b> <code>{request["user_id"]}</code>\n\n'
-        f'💬 <b>Сообщение:</b>\n{esc(text)}'
+        f'{em("reply")} <b>ОТВЕТ ИГРОКА — {category_title(request["category"], request["number"])}</b>\n\n'
+        f'{em("help")} <b>Игрок:</b> {esc(request["full_name"])}\n'
+        f'{em("success")} <b>Игровой Username:</b> {esc(request["game_username"])}\n'
+        f'{em("important")} <b>Telegram ID:</b> <code>{request["user_id"]}</code>\n\n'
+        f'{em("description")} <b>Сообщение:</b>\n{esc(text)}'
     )
     try:
         await bot.send_message(
@@ -519,16 +603,21 @@ async def send_player_reply(message: Message, state: FSMContext) -> None:
         save_reply(request["id"], message.from_user.id, "player", text)
     except Exception:
         logger.exception("Could not send player reply to admin topic")
-        await message.answer("❌ Не удалось отправить сообщение администрации.")
+        await message.answer(f'{em("complaint")} Не удалось отправить сообщение администрации.')
         await state.clear()
         return
-    await message.answer("✅ Ваш ответ отправлен администрации.")
+    await message.answer(f'{em("sent")} Ваш ответ отправлен администрации.')
     await state.clear()
+
 
 @router.message()
 async def fallback(message: Message) -> None:
     if message.chat.type == ChatType.PRIVATE:
-        await message.answer("Чтобы открыть меню поддержки, отправьте /start.", reply_markup=main_menu())
+        await message.answer(
+            f'{em("telegram")} Чтобы открыть меню поддержки, отправьте /start.',
+            reply_markup=main_menu(),
+        )
+
 
 async def main() -> None:
     init_database()
@@ -539,6 +628,10 @@ async def main() -> None:
         await dp.start_polling(bot)
     finally:
         await bot.session.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
 
 if __name__ == "__main__":
     asyncio.run(main())
